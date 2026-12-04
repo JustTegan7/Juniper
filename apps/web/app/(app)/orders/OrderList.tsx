@@ -9,7 +9,8 @@ import { useAct } from "../../../components/app/useAct";
 type Row = {
   id: string;
   orderNumber: number;
-  channel: "in_person" | "online";
+  channel: "in_person" | "online" | "ebay";
+  unmatched: { sku: string | null; title: string; quantity: number }[];
   status: string;
   fulfillment: "counter" | "pickup" | "ship";
   totalCents: number;
@@ -49,7 +50,7 @@ function OrderCard({ o, canResolve }: { o: Row; canResolve: boolean }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="font-bold">Order {o.orderNumber}</span>
-          <span className="ml-2 text-sm text-muted">{o.channel === "online" ? "Online" : "Register"} · {STATUS[o.status] ?? o.status} · {money(o.totalCents)}</span>
+          <span className="ml-2 text-sm text-muted">{o.channel === "online" ? "Online" : o.channel === "ebay" ? "eBay" : "Register"} · {STATUS[o.status] ?? o.status} · {money(o.totalCents)}</span>
         </div>
         <span className="text-xs text-muted">{new Date(o.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</span>
       </div>
@@ -63,6 +64,13 @@ function OrderCard({ o, canResolve }: { o: Row; canResolve: boolean }) {
       <ul className="text-sm">
         {o.items.map((i) => <li key={i.id}>{i.quantity} x {i.name} <span className="text-muted">({i.sku})</span> · {money(i.unitPriceCents * i.quantity)}</li>)}
       </ul>
+
+      {o.unmatched.length > 0 && (
+        <p role="alert" className="rounded-md bg-surface-2 p-2 text-sm">
+          Sold on eBay with no matching product, so no stock was taken: {o.unmatched.map((u) => `${u.quantity} x ${u.title}${u.sku ? ` (${u.sku})` : ""}`).join(", ")}. Adjust stock by hand if needed.
+        </p>
+      )}
+      {o.channel === "ebay" && <p className="text-xs text-muted">Ship and refund this order in eBay Seller Hub.</p>}
 
       {(o.customerName || o.customerEmail) && <p className="text-sm">{[o.customerName, o.customerEmail].filter(Boolean).join(" · ")}</p>}
       {o.fulfillment === "ship" && a && <p className="whitespace-pre-line text-sm">Ship to: {[a.name, a.line1, a.line2, `${a.city ?? ""}, ${a.state ?? ""} ${a.zip ?? ""}`].filter(Boolean).join("\n")}</p>}
@@ -91,7 +99,7 @@ function OrderCard({ o, canResolve }: { o: Row; canResolve: boolean }) {
         {(o.status === "paid" || o.status === "fulfilled") && o.customerEmail && (
           <button className="btn btn-soft btn-sm" disabled={pending} onClick={() => act(() => emailReceiptAction({ orderId: o.id }))}>Resend receipt</button>
         )}
-        {canResolve && (o.status === "paid" || o.status === "fulfilled") && waiting.length === 0 && (
+        {canResolve && o.channel !== "ebay" && (o.status === "paid" || o.status === "fulfilled") && waiting.length === 0 && (
           <button className="btn btn-soft btn-sm" onClick={() => setRefunding(true)}>Refund or return</button>
         )}
         {flagged && canResolve && o.payment && (

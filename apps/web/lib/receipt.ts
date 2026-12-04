@@ -2,7 +2,7 @@
 
 export interface ReceiptOrder {
   orderNumber: number;
-  channel: "in_person" | "online";
+  channel: "in_person" | "online" | "ebay";
   fulfillment: "counter" | "pickup" | "ship";
   subtotalCents: number;
   taxCents: number;

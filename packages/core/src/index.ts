@@ -9,3 +9,4 @@ export * from "./timesheet";
 export * from "./business";
 export * from "./refund";
 export * from "./pay";
+export * from "./inventory";

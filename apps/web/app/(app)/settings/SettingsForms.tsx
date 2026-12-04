@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Vocabulary, WeeklyHours, WorkspaceSettings } from "@evergreen/core";
-import { normalizeOrigin } from "@evergreen/core";
+import { inventoryListsFromText, inventoryListsToText, normalizeOrigin } from "@evergreen/core";
 import type { HelcimSettings } from "../../../lib/services/helcim-connection";
 import { saveBusinessHoursAction, saveHelcimConnectionAction, saveHelcimDeviceAction, updateBusinessAction, updateSettingsAction } from "../actions";
 import { useAct } from "../../../components/app/useAct";
@@ -315,6 +315,66 @@ export function ShopForm({ initial }: { initial: WorkspaceSettings["shop"] }) {
         <span className="mt-1 block text-xs text-muted">One address per line, https only. Your own site calls Juniper for products and checkout. Leave empty if you only use the shop page here.</span>
       </label>
       <div className="flex items-end"><button className="btn btn-primary btn-sm" disabled={pending}>Save</button></div>
+    </form>
+  );
+}
+
+/** Scan station, label and eBay listing choices for stores that buy in used goods. */
+export function InventoryForm({ initial }: { initial: WorkspaceSettings["inventory"] }) {
+  const { act, pending } = useAct();
+  const text = inventoryListsToText(initial);
+  return (
+    <form
+      className="grid gap-3 sm:grid-cols-2"
+      action={(f) =>
+        act(() =>
+          updateSettingsAction({
+            section: "inventory",
+            values: {
+              skuPrefix: String(f.get("skuPrefix") ?? "").trim().toUpperCase(),
+              conditions: String(f.get("conditions") ?? "").split(",").map((c) => c.trim()).filter(Boolean),
+              defaultCondition: String(f.get("defaultCondition") ?? "").trim(),
+              listingFooter: String(f.get("listingFooter") ?? "").trim(),
+              ...inventoryListsFromText({ categories: String(f.get("categories") ?? ""), buyTiers: String(f.get("buyTiers") ?? ""), platformConditions: String(f.get("platformConditions") ?? "") }),
+            },
+          }),
+        )
+      }
+    >
+      <label className="block">
+        <span className="label">SKU prefix</span>
+        <input name="skuPrefix" className="input uppercase" maxLength={6} defaultValue={initial.skuPrefix} placeholder="RG" />
+        <span className="mt-1 block text-xs text-muted">New labels look like RG-G-000123. Numbers are never reused.</span>
+      </label>
+      <label className="block">
+        <span className="label">Conditions</span>
+        <input name="conditions" className="input" defaultValue={initial.conditions.join(", ")} placeholder="Loose, CIB, Cased, Sealed" />
+        <span className="mt-1 block text-xs text-muted">Comma separated, in the order the scan station shows them.</span>
+      </label>
+      <label className="block sm:col-span-2">
+        <span className="label">Kinds of stock</span>
+        <textarea name="categories" className="input font-mono text-xs" rows={4} defaultValue={text.categories} />
+        <span className="mt-1 block text-xs text-muted">One per line: key | name | SKU letter | eBay category number. Leave the eBay number off to keep that kind off eBay.</span>
+      </label>
+      <label className="block">
+        <span className="label">Buy price tiers</span>
+        <textarea name="buyTiers" className="input font-mono text-xs" rows={5} defaultValue={text.buyTiers} placeholder={"0 | 10\n20 | 50"} />
+        <span className="mt-1 block text-xs text-muted">One per line: from this value ($) | offer this %. Empty means no buy price is suggested.</span>
+      </label>
+      <label className="block">
+        <span className="label">Condition by platform</span>
+        <textarea name="platformConditions" className="input font-mono text-xs" rows={5} defaultValue={text.platformConditions} placeholder="game boy | Loose" />
+        <span className="mt-1 block text-xs text-muted">One per line: platform | condition new items start with.</span>
+      </label>
+      <label className="block">
+        <span className="label">Default condition</span>
+        <input name="defaultCondition" className="input" defaultValue={initial.defaultCondition} placeholder="Cased" />
+      </label>
+      <label className="block">
+        <span className="label">Last line of eBay listings</span>
+        <input name="listingFooter" className="input" defaultValue={initial.listingFooter} placeholder="Sold by your business." />
+      </label>
+      <div><button className="btn btn-primary btn-sm" disabled={pending}>Save</button></div>
     </form>
   );
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { requestEbaySync } from "../ebay/trigger";
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { auditLog, helcimConnections, helcimDevices, orderCounters, orderItems, orders, payments, products, stockMovements } from "@evergreen/db";
@@ -109,6 +110,7 @@ export async function payWithCash(ctx: Ctx, raw: unknown) {
     d.insert(stockMovements).values(items.map((i) => ({ workspaceId: order.workspaceId, productId: i.productId, delta: -i.quantity, reason: "sale" as const, orderId: order.id, note: "Cash sale", createdByUserId: ctx.userId }))).onConflictDoNothing(),
     d.insert(auditLog).values(auditRow(actorOf(ctx), "order", order.id, "paid_cash", { status: "draft" }, { status: "paid", totalCents: order.totalCents })),
   ]);
+  requestEbaySync(order.workspaceId);
   return { message: `Order ${order.orderNumber} paid in cash.`, id: order.id };
 }
 

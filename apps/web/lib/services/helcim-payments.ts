@@ -1,4 +1,5 @@
 import "server-only";
+import { requestEbaySync } from "../ebay/trigger";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { auditLog, helcimDevices, orderItems, orders, payments, stockMovements } from "@evergreen/db";
 import { batch, db } from "../db";
@@ -75,6 +76,7 @@ async function completeApprovedOrder(payment: Payment, now: Date, audit: boolean
       : []),
     ...(audit ? [d.insert(auditLog).values(auditRow(actor(payment.workspaceId), "payment", payment.id, "approved", { status: "pending" }, { status: "approved", orderId: payment.orderId }))] : []),
   ]);
+  requestEbaySync(payment.workspaceId);
 }
 
 /** Settles a payment from a Helcim card transaction record (fetched by id, never taken from the webhook body). */

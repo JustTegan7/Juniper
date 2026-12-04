@@ -64,6 +64,13 @@
       "when": 1794623391350,
       "tag": "0008_pay_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796350690390,
+      "tag": "0009_inventory_ebay",
+      "breakpoints": true
     }
   ]
 }

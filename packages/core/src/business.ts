@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { WA_TIME_RULES } from "./timesheet";
+import { inventorySettingsSchema } from "./inventory";
 
 export const INDUSTRIES = ["salon", "barber", "spa", "nails", "fitness", "wellness", "pet", "general", "retail"] as const;
 export type Industry = (typeof INDUSTRIES)[number];
@@ -207,6 +208,8 @@ export const workspaceSettingsSchema = z.object({
       taxRatePercent: z.number().min(0).max(15).default(0),
     })
     .prefault({}),
+  /** Scan station, SKU labels and eBay listings for stores that buy in used goods. */
+  inventory: inventorySettingsSchema,
   contact: z
     .object({
       phone: z.string().max(40).default(""),

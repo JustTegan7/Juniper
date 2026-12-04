@@ -193,3 +193,17 @@ Every architecture decision, with the reason. Claude reads this before changing 
 - Owners and managers only. Needs `BLOB_READ_WRITE_TOKEN` (added when a Blob store is connected to the Vercel project). Without it the upload says so and the link box still works.
 - Removing a photo from a product does not delete the file from Blob. Orphans are tiny and harmless for v1.
 - Fixed: editing a product used to reset its images to none because the form never sent them.
+
+## Scan station and eBay (2026-12-03)
+- Moved in from the ReLoved website (`/inventory/scan` and `/inventory/ebay`). Same paths in Juniper, under Inventory in the menu, managers only, shown when the store is on. The ReLoved site now redirects those paths here.
+- Scanned stock is ordinary `products`, not separate game, console and other tables. Products gain `upc`, `category`, `condition`, `details` (platform, brand, model as jsonb) and `market_value_cents`. The register, online shop and shop API see scanned items with no changes.
+- What differs per business is settings, not code: `settings.inventory` holds the SKU prefix, kinds of stock (each with a SKU letter and an eBay category), conditions, condition by platform, buy price tiers and the eBay listing footer. Pure rules live in `@evergreen/core/inventory`.
+- Minted SKUs come from `sku_counters` (one per business, only goes up) and skip any SKU already used, so a printed barcode is never given to a second item. Format `<prefix>-<letter>-<6 digits>`.
+- Selling price equals the price guide value. Copies bought in at another price go on a twin product with its own SKU, so the register charges what the sticker says.
+- eBay: one Evergreen developer keyset for every business; each business connects its own seller account. Tokens are AES-256-GCM encrypted with `EBAY_ENCRYPTION_KEY` (falls back to `HELCIM_ENCRYPTION_KEY`).
+- Juniper's stock ledger is the source of truth. eBay sales become Juniper orders (channel `ebay`, status paid, ship) and take stock with reason `ebay_sale`. The unique index on (business, channel, external id) means an order is never imported twice. If eBay oversold, stock stops at zero and the note says so. Lines whose SKU matches nothing are kept on the order for staff.
+- eBay orders are shipped and refunded in eBay Seller Hub. Juniper refuses to refund them.
+- One sync at a time per business, across every server, using a lease column on `ebay_connections`. A change during a sync sets `sync_again` and the running sync makes another pass.
+- Any stock or price change (register, card webhook, online order, refund restock, product edit, scan station) asks for a sync with `after()`, so a copy sold at the counter comes off eBay within seconds.
+- eBay sales are pulled every 5 minutes by a GitHub Actions schedule (`.github/workflows/ebay-sync.yml`) calling `/api/cron/ebay-sync` with `CRON_SECRET`, because Vercel Hobby crons run once a day. A daily Vercel cron is the backstop.
+- ReLoved's existing inventory moves in with a one time script in the ReLoved repo (`reloved-app/scripts/export-to-juniper.ts`). It keeps every printed SKU and sets the SKU counter past the highest number ReLoved ever issued.

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { IconBox, IconChat, IconCalendar, IconCart, IconClock, IconGear, IconHome, IconMore, IconScissors, IconSheet, IconSun2, IconTeam, IconUsers } from "./Icons";
+import { IconBox, IconChat, IconCalendar, IconCart, IconClock, IconGear, IconHome, IconMore, IconScan, IconScissors, IconSheet, IconSun2, IconTeam, IconUsers } from "./Icons";
 
 const ICONS = {
   home: IconHome,
@@ -15,6 +15,7 @@ const ICONS = {
   register: IconCart,
   orders: IconSheet,
   products: IconBox,
+  inventory: IconScan,
   team: IconTeam,
   settings: IconGear,
   chat: IconChat,
