@@ -1,6 +1,8 @@
 import type { ExpoConfig } from "expo/config";
 
 // The API base URL is never hardcoded. Set EXPO_PUBLIC_API_URL (see README) for dev, EAS or release builds.
+const easProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? process.env.EAS_PROJECT_ID;
+
 const config: ExpoConfig = {
   name: "Juniper",
   slug: "juniper",
@@ -29,7 +31,8 @@ const config: ExpoConfig = {
   extra: {
     apiUrl: process.env.EXPO_PUBLIC_API_URL ?? null,
     // The EAS project id the Expo push token needs. Never hardcoded: set EXPO_PUBLIC_EAS_PROJECT_ID (or EAS_PROJECT_ID).
-    eas: { projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? process.env.EAS_PROJECT_ID ?? null },
+    // Only set when an id exists. A null id makes `eas init` think the project is linked and crash.
+    ...(easProjectId ? { eas: { projectId: easProjectId } } : {}),
   },
 };
 
