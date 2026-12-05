@@ -1,7 +1,9 @@
 import type { ExpoConfig } from "expo/config";
 
 // The API base URL is never hardcoded. Set EXPO_PUBLIC_API_URL (see README) for dev, EAS or release builds.
-const easProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? process.env.EAS_PROJECT_ID;
+// The EAS project id is public (not a secret). Env vars can override it.
+const easProjectId =
+  process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? process.env.EAS_PROJECT_ID ?? "7e539dd9-fe0a-4f28-8d5b-366f89da222e";
 
 const config: ExpoConfig = {
   name: "Juniper",
