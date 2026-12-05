@@ -10,13 +10,15 @@
         "simulator": false
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://juniperbooking.com"
+        "EXPO_PUBLIC_API_URL": "https://juniperbooking.com",
+        "EXPO_PUBLIC_EAS_PROJECT_ID": "7e539dd9-fe0a-4f28-8d5b-366f89da222e"
       }
     },
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://juniperbooking.com"
+        "EXPO_PUBLIC_API_URL": "https://juniperbooking.com",
+        "EXPO_PUBLIC_EAS_PROJECT_ID": "7e539dd9-fe0a-4f28-8d5b-366f89da222e"
       },
       "android": {
         "buildType": "app-bundle"
@@ -24,6 +26,10 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "ascAppId": "6843186131"
+      }
+    }
   }
 }
