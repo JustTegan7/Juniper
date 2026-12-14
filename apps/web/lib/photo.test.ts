@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sniffImage } from "./photo";
+import { sniffImage, thumbnailUrl } from "./photo";
 
 describe("sniffImage", () => {
   it("recognises jpeg, png and webp", () => {
@@ -11,5 +11,17 @@ describe("sniffImage", () => {
     expect(sniffImage(new TextEncoder().encode("<html><script>alert(1)</script>"))).toBeNull();
     expect(sniffImage(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'></svg>"))).toBeNull();
     expect(sniffImage(new Uint8Array())).toBeNull();
+  });
+});
+
+describe("thumbnailUrl", () => {
+  it("asks Wix for a small square and leaves other links alone", () => {
+    expect(thumbnailUrl("https://static.wixstatic.com/media/abc_123~mv2.jpg/v1/fill/w_300/abc.avif", 48)).toBe(
+      "https://static.wixstatic.com/media/abc_123~mv2.jpg/v1/fill/w_96,h_96,al_c,q_80,enc_auto/abc_123~mv2.jpg",
+    );
+    expect(thumbnailUrl("https://static.wixstatic.com/media/abc_123.jpg", 48)).toContain("/media/abc_123.jpg/v1/fill/w_96,h_96");
+    expect(thumbnailUrl("https://blob.example.com/p.jpg", 48)).toBe("https://blob.example.com/p.jpg");
+    expect(thumbnailUrl(null, 48)).toBeNull();
+    expect(thumbnailUrl("  ", 48)).toBeNull();
   });
 });

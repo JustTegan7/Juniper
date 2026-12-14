@@ -1,6 +1,6 @@
 import "server-only";
 import { requestEbaySync } from "../ebay/trigger";
-import { and, asc, desc, eq, getTableColumns, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, ilike, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { auditLog, products, stockMovements } from "@evergreen/db";
 import { parsePrice } from "@evergreen/core";
@@ -21,6 +21,65 @@ export async function listProducts(ctx: Ctx, opts: { includeInactive?: boolean }
     .where(and(eq(products.workspaceId, ctx.workspace.id), isNull(products.deletedAt), ...(opts.includeInactive ? [] : [eq(products.active, true)])))
     .orderBy(asc(products.sortOrder), asc(products.name));
   return rows.map((r) => ({ ...r, onHand: Number(r.onHand) }));
+}
+
+export const PRODUCT_PAGE_SIZE = 50;
+
+const searchInput = z.object({
+  q: z.string().trim().max(100).default(""),
+  page: z.coerce.number().int().min(1).max(10_000).catch(1),
+});
+
+export type ProductRow = Pick<Product, "id" | "sku" | "name" | "priceCents" | "active" | "shippingAllowed" | "pickupAllowed"> & { onHand: number; images: string[] };
+
+/**
+ * One page of products for the manager's list. Matches SKU, barcode or name. An exact SKU or barcode comes first,
+ * so a scanned label lands on its product. Descriptions are left out to keep the page small; the edit form loads
+ * them with getProductDescription.
+ */
+export async function searchProducts(ctx: Ctx, raw: unknown): Promise<{ rows: ProductRow[]; total: number; page: number; pageSize: number }> {
+  const { q, page } = searchInput.parse(raw);
+  const ws = ctx.workspace.id;
+  const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const exact = sql<boolean>`(${products.sku} = ${q.toUpperCase()} or ${products.upc} = ${q})`;
+  const where = and(
+    eq(products.workspaceId, ws),
+    isNull(products.deletedAt),
+    q ? or(ilike(products.sku, like), ilike(products.name, like), eq(products.upc, q)) : undefined,
+  );
+  const [found, [count]] = await Promise.all([
+    db()
+      .select({
+        id: products.id,
+        sku: products.sku,
+        name: products.name,
+        priceCents: products.priceCents,
+        active: products.active,
+        shippingAllowed: products.shippingAllowed,
+        pickupAllowed: products.pickupAllowed,
+        images: products.images,
+      })
+      .from(products)
+      .where(where)
+      .orderBy(...(q ? [desc(exact)] : []), asc(products.sortOrder), asc(products.name), asc(products.id))
+      .limit(PRODUCT_PAGE_SIZE)
+      .offset((page - 1) * PRODUCT_PAGE_SIZE),
+    db().select({ n: sql<number>`count(*)::int` }).from(products).where(where),
+  ]);
+  // Stock is summed only for the rows on this page.
+  const stock = await onHandFor(ws, found.map((r) => r.id));
+  return { rows: found.map((r) => ({ ...r, images: (r.images as string[] | null) ?? [], onHand: stock[r.id] ?? 0 })), total: Number(count?.n ?? 0), page, pageSize: PRODUCT_PAGE_SIZE };
+}
+
+/** The long text the list leaves out, fetched when the edit form opens. */
+export async function getProductDescription(ctx: Ctx, raw: unknown): Promise<{ message: string; data: string }> {
+  const { id } = z.object({ id: z.uuid() }).parse(raw);
+  const [p] = await db()
+    .select({ description: products.description })
+    .from(products)
+    .where(and(eq(products.id, id), eq(products.workspaceId, ctx.workspace.id)));
+  if (!p) throw new Error("That product is gone.");
+  return { message: "", data: p.description ?? "" };
 }
 
 /** On hand for a set of products in one business. Products with no movements count as 0. */

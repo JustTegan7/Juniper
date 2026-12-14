@@ -5,7 +5,7 @@ import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { eq } from "drizzle-orm";
-import { auditLog, memberships, stockMovements, user } from "@evergreen/db";
+import { auditLog, memberships, products, stockMovements, user } from "@evergreen/db";
 
 const pg = new PGlite({ extensions: { btree_gist } });
 const testDb = drizzle(pg);
@@ -29,7 +29,7 @@ vi.mock("../db", () => ({
 
 const { createBusiness } = await import("./workspace");
 const { ForbiddenError } = await import("./ctx");
-const { adjustStock, archiveProduct, listProducts, onHandFor, saveProduct, stockHistory } = await import("./products");
+const { adjustStock, archiveProduct, getProductDescription, listProducts, onHandFor, PRODUCT_PAGE_SIZE, saveProduct, searchProducts, stockHistory } = await import("./products");
 type Ctx = import("./ctx").Ctx;
 
 async function seed(slug: string, role: Ctx["role"] = "owner") {
@@ -112,6 +112,47 @@ describe("listProducts and archiveProduct", () => {
     await archiveProduct(a.ctx, { id: one.id });
     expect((await listProducts(a.ctx, { includeInactive: true })).map((p) => p.sku)).toEqual(["OFF"]);
     await expect(archiveProduct(b.ctx, { id: one.id })).rejects.toThrow(/not found/);
+  });
+});
+
+describe("searchProducts", () => {
+  it("pages through products with stock, and never shows another business", async () => {
+    const a = await seed("shop-a");
+    const b = await seed("shop-b");
+    for (let i = 0; i < PRODUCT_PAGE_SIZE + 3; i++) {
+      await saveProduct(a.ctx, { sku: `P-${String(i).padStart(3, "0")}`, name: `Item ${String(i).padStart(3, "0")}`, price: "1", startingStock: i % 4 });
+    }
+    await saveProduct(b.ctx, { ...game, sku: "B-1" });
+    const first = await searchProducts(a.ctx, {});
+    expect(first.total).toBe(PRODUCT_PAGE_SIZE + 3);
+    expect(first.rows).toHaveLength(PRODUCT_PAGE_SIZE);
+    expect(first.rows[3]).toMatchObject({ sku: "P-003", onHand: 3 });
+    const second = await searchProducts(a.ctx, { page: "2" });
+    expect(second.rows.map((r) => r.sku)).toEqual(["P-050", "P-051", "P-052"]);
+    expect((await searchProducts(a.ctx, { page: "junk" })).page).toBe(1);
+    expect((await searchProducts(a.ctx, { q: "B-1" })).total).toBe(0);
+  });
+
+  it("matches SKU, name or barcode, putting an exact SKU first, and treats % and _ as plain text", async () => {
+    const { ctx } = await seed("shop-a");
+    await saveProduct(ctx, { sku: "RG-G-000010", name: "Alpha 100% edition", price: "1" });
+    await saveProduct(ctx, { sku: "RG-G-000001", name: "Beta", price: "1" });
+    const zeta = await saveProduct(ctx, { sku: "ZZ-1", name: "Zeta", price: "1" });
+    await testDb.update(products).set({ upc: "012345678905" }).where(eq(products.id, zeta.id!));
+    expect((await searchProducts(ctx, { q: "rg-g-000001" })).rows[0]!.sku).toBe("RG-G-000001");
+    expect((await searchProducts(ctx, { q: "rg-g-00001" })).rows.map((r) => r.sku)).toEqual(["RG-G-000010"]);
+    expect((await searchProducts(ctx, { q: "beta" })).rows.map((r) => r.sku)).toEqual(["RG-G-000001"]);
+    expect((await searchProducts(ctx, { q: "012345678905" })).rows.map((r) => r.sku)).toEqual(["ZZ-1"]);
+    expect((await searchProducts(ctx, { q: "100%" })).total).toBe(1);
+    expect((await searchProducts(ctx, { q: "%" })).total).toBe(1);
+  });
+
+  it("loads a description only for this business", async () => {
+    const a = await seed("shop-a");
+    const b = await seed("shop-b");
+    const p = await saveProduct(a.ctx, { ...game, description: "Disc only" });
+    expect((await getProductDescription(a.ctx, { id: p.id })).data).toBe("Disc only");
+    await expect(getProductDescription(b.ctx, { id: p.id })).rejects.toThrow(/gone/);
   });
 });
 

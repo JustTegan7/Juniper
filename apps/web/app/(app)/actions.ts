@@ -48,6 +48,11 @@ export const saveHelcimDeviceAction = async (input: unknown) => run((c) => helci
 export const saveProductAction = async (input: unknown) => run((c) => products.saveProduct(c, input));
 export const archiveProductAction = async (input: unknown) => run((c) => products.archiveProduct(c, input));
 export const adjustStockAction = async (input: unknown) => run((c) => products.adjustStock(c, input));
+/** A read, so it skips the page refresh that run() does. */
+export const productDescriptionAction = async (input: unknown) => {
+  const ctx = await getCtx();
+  return toResult(() => products.getProductDescription(ctx, input), false);
+};
 
 // Register
 export const createOrderAction = async (input: unknown) => run((c) => orders.createOrder(c, input));

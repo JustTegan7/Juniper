@@ -14,3 +14,18 @@ export function sniffImage(b: Uint8Array): PhotoKind | null {
 
 export const PHOTO_CONTENT_TYPE: Record<PhotoKind, string> = { jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
 export const PHOTO_EXT: Record<PhotoKind, string> = { jpeg: "jpg", png: "png", webp: "webp" };
+
+/**
+ * A small copy of a photo for lists. Wix (where imported photos live) resizes on request, so ask it for a square
+ * thumbnail at twice the shown size for sharp screens. Other links come back unchanged; the list lazy loads them.
+ */
+export function thumbnailUrl(src: string | null | undefined, px: number): string | null {
+  const url = (src ?? "").trim();
+  if (!url) return null;
+  const wix = url.match(/^https:\/\/static\.wixstatic\.com\/media\/([^/?#]+)/);
+  if (wix) {
+    const size = px * 2;
+    return `https://static.wixstatic.com/media/${wix[1]}/v1/fill/w_${size},h_${size},al_c,q_80,enc_auto/${wix[1]}`;
+  }
+  return url;
+}

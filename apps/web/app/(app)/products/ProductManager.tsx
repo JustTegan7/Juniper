@@ -1,31 +1,42 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { adjustStockAction, archiveProductAction, saveProductAction } from "../actions";
+import { adjustStockAction, archiveProductAction, productDescriptionAction, saveProductAction } from "../actions";
 import { Dialog } from "../../../components/app/Dialog";
 import { useAct } from "../../../components/app/useAct";
 import { formObject } from "../../../lib/form";
-import { PHOTO_MAX_PER_PRODUCT } from "../../../lib/photo";
+import { PHOTO_MAX_PER_PRODUCT, thumbnailUrl } from "../../../lib/photo";
 
-type P = { id: string; sku: string; name: string; description: string | null; priceCents: number; active: boolean; shippingAllowed: boolean; pickupAllowed: boolean; onHand: number; images: string[] };
+/** A product as the list shows it. The description is left out and loaded when the edit form opens. */
+type P = { id: string; sku: string; name: string; priceCents: number; active: boolean; shippingAllowed: boolean; pickupAllowed: boolean; onHand: number; images: string[] };
 
 const dollars = (c: number) => (c / 100).toFixed(2);
 
+/** The Add product button, kept apart from the list so it shows before the products have loaded. */
+export function AddProduct() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button className="btn btn-primary" onClick={() => setOpen(true)}>Add product</button>
+      <ProductDialog product={open ? "new" : null} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
 export function ProductManager({ products }: { products: P[] }) {
-  const [editing, setEditing] = useState<P | "new" | null>(null);
+  const [editing, setEditing] = useState<P | null>(null);
   const [stockFor, setStockFor] = useState<P | null>(null);
   return (
-    <div className="space-y-4">
-      <button className="btn btn-primary" onClick={() => setEditing("new")}>Add product</button>
-      {products.length === 0 && <p className="card p-4 text-muted">No products yet.</p>}
+    <>
       <ul className="card divide-y divide-line">
         {products.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
             <span className="flex items-center gap-3">
               {p.images[0] ? (
+                // A small copy, fetched only when the row scrolls into view.
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={p.images[0]} alt="" className="h-12 w-12 rounded-md object-cover" />
+                <img src={thumbnailUrl(p.images[0], 48) ?? ""} alt="" width={48} height={48} loading="lazy" decoding="async" className="h-12 w-12 rounded-md object-cover" />
               ) : (
                 <span className="h-12 w-12 rounded-md bg-line" aria-hidden />
               )}
@@ -44,8 +55,26 @@ export function ProductManager({ products }: { products: P[] }) {
       </ul>
       <ProductDialog product={editing} onClose={() => setEditing(null)} />
       <StockDialog product={stockFor} onClose={() => setStockFor(null)} />
-    </div>
+    </>
   );
+}
+
+/** Loads a product's description for the edit form. Undefined while loading, null if it could not be read. */
+function useDescription(id: string | undefined): string | null | undefined {
+  const [loaded, setLoaded] = useState<{ id: string; text: string | null }>();
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    productDescriptionAction({ id }).then(
+      (r) => live && setLoaded({ id, text: r.ok ? (r.data ?? "") : null }),
+      () => live && setLoaded({ id, text: null }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  if (!id) return "";
+  return loaded?.id === id ? loaded.text : undefined;
 }
 
 function ProductDialog({ product, onClose }: { product: P | "new" | null; onClose: () => void }) {
@@ -61,6 +90,9 @@ function ProductDialog({ product, onClose }: { product: P | "new" | null; onClos
 
 function ProductForm({ p, pending, act, onDone }: { p: P | undefined; pending: boolean; act: ReturnType<typeof useAct>["act"]; onDone: () => void }) {
   const [images, setImages] = useState<string[]>(p?.images ?? []);
+  const description = useDescription(p?.id);
+  // Saving before the description arrives would wipe it, so Save waits for it.
+  const ready = typeof description === "string";
   return (
     <>
       <form
@@ -78,7 +110,11 @@ function ProductForm({ p, pending, act, onDone }: { p: P | undefined; pending: b
             <label className="block"><span className="label">Price</span><input name="price" inputMode="decimal" className="input" defaultValue={p ? dollars(p.priceCents) : ""} required /></label>
           </div>
           <Photos images={images} setImages={setImages} />
-          <label className="block"><span className="label">Description</span><textarea name="description" className="input" rows={2} defaultValue={p?.description ?? ""} /></label>
+          <label className="block"><span className="label">Description</span>{ready ? (
+            <textarea name="description" className="input" rows={2} defaultValue={description} />
+          ) : (
+            <textarea className="input" rows={2} disabled value={description === null ? "Could not load the description. Close and try again." : "Loading..."} readOnly />
+          )}</label>
           {!p && <label className="block"><span className="label">Starting stock</span><input name="startingStock" type="number" min={0} className="input" defaultValue={0} /></label>}
           <div className="flex flex-wrap gap-4 text-sm">
             <label className="flex items-center gap-2"><input name="active" type="checkbox" defaultChecked={p?.active ?? true} />For sale</label>
@@ -86,7 +122,7 @@ function ProductForm({ p, pending, act, onDone }: { p: P | undefined; pending: b
             <label className="flex items-center gap-2"><input name="shippingAllowed" type="checkbox" defaultChecked={p?.shippingAllowed ?? true} />Shipping</label>
           </div>
           <div className="flex justify-between gap-2">
-            <button className="btn btn-primary" disabled={pending}>Save</button>
+            <button className="btn btn-primary" disabled={pending || !ready}>Save</button>
             {p && (
               <button
                 type="button"
