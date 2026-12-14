@@ -1,0 +1,34 @@
+name: eBay sync
+
+# Pulls new eBay sales into Juniper and pushes stock changes every 5 minutes.
+# Vercel Hobby crons run only once a day, so this workflow does the frequent runs.
+# Needs two repository secrets: JUNIPER_URL (for example https://juniperbooking.com) and CRON_SECRET
+# (the same value as the CRON_SECRET environment variable in Vercel).
+# GitHub may start scheduled runs a few minutes late when it is busy.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ebay-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Call the sync endpoint
+        env:
+          JUNIPER_URL: ${{ secrets.JUNIPER_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$JUNIPER_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "JUNIPER_URL or CRON_SECRET secret is not set; skipping."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --max-time 320 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$JUNIPER_URL/api/cron/ebay-sync"

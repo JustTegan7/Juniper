@@ -1,4 +1,5 @@
 import "server-only";
+import { requestEbaySync } from "../ebay/trigger";
 import { and, asc, desc, eq, getTableColumns, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { auditLog, products, stockMovements } from "@evergreen/db";
@@ -82,6 +83,7 @@ export async function saveProduct(ctx: Ctx, raw: unknown) {
     const [before] = await d.select().from(products).where(and(eq(products.id, input.id), eq(products.workspaceId, ws), isNull(products.deletedAt)));
     if (!before) throw new Error("That product was not found.");
     await batch([d.update(products).set(values).where(eq(products.id, input.id)), d.insert(auditLog).values(auditRow(actorOf(ctx), "product", input.id, "updated", before, values))]);
+    requestEbaySync(ws);
     return { message: "Product saved.", id: input.id };
   }
 
@@ -93,6 +95,7 @@ export async function saveProduct(ctx: Ctx, raw: unknown) {
       : []),
     d.insert(auditLog).values(auditRow(actorOf(ctx), "product", row!.id, "created", undefined, { ...values, startingStock: input.startingStock })),
   ]);
+  requestEbaySync(ws);
   return { message: "Product added.", id: row!.id };
 }
 
@@ -107,6 +110,7 @@ export async function archiveProduct(ctx: Ctx, raw: unknown) {
     d.update(products).set({ deletedAt: new Date(), active: false }).where(eq(products.id, id)),
     d.insert(auditLog).values(auditRow(actorOf(ctx), "product", id, "archived", { active: before.active }, { active: false })),
   ]);
+  requestEbaySync(ctx.workspace.id);
   return { message: "Product removed. Past orders keep their details." };
 }
 
@@ -135,6 +139,7 @@ export async function adjustStock(ctx: Ctx, raw: unknown) {
     d.insert(stockMovements).values({ workspaceId: ws, productId: p.id, delta: input.quantity, reason: input.kind, note: input.note || null, createdByUserId: ctx.userId }),
     d.insert(auditLog).values(auditRow(actorOf(ctx), "product", p.id, `stock_${input.kind}`, { onHand: before }, { onHand: after, note: input.note ?? null })),
   ]);
+  requestEbaySync(ws);
   return { message: "Stock updated.", onHand: after };
 }
 

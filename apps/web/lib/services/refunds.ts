@@ -1,4 +1,5 @@
 import "server-only";
+import { requestEbaySync } from "../ebay/trigger";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { refundAmounts } from "@evergreen/core";
@@ -52,6 +53,7 @@ export async function refundOrder(ctx: Ctx, raw: unknown, fetchImpl: typeof fetc
   const [order] = await d.select().from(orders).where(and(eq(orders.id, v.orderId), eq(orders.workspaceId, ws)));
   if (!order) throw new Error("That order was not found.");
   if (order.status !== "paid" && order.status !== "fulfilled") throw new Error("Only a paid order can be refunded.");
+  if (order.channel === "ebay") throw new Error("eBay orders are refunded on eBay. Put any returned item back with a stock adjustment.");
   const [pay] = await d.select().from(payments).where(and(eq(payments.orderId, order.id), eq(payments.status, "approved")));
   if (!pay) throw new Error("This order has no approved payment to refund.");
   const isCash = (pay.raw as { tender?: string } | null)?.tender === "cash";
@@ -151,6 +153,7 @@ async function settle(ctx: Ctx, refund: typeof refunds.$inferSelect, orderId: st
       : []),
     d.insert(auditLog).values(auditRow(actorOf(ctx), "refund", refund.id, "approved", undefined, { orderId, amountCents: refund.amountCents, method: refund.method, restock: refund.restock })),
   ]);
+  if (refund.restock) requestEbaySync(refund.workspaceId);
 }
 
 /** Tries a pending card refund again with the same key, so Helcim cannot refund it twice. */

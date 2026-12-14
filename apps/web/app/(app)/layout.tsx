@@ -41,7 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       : []),
     ...(manager
       ? ([
-          ...(m.shop ? [{ href: "/products", label: "Products", icon: "products" } as NavItem] : []),
+          ...(m.shop ? [{ href: "/products", label: "Products", icon: "products" } as NavItem, { href: "/inventory/scan", label: "Inventory", icon: "inventory" } as NavItem] : []),
           ...(m.appointments ? [{ href: "/services", label: v.servicePlural, icon: "services" } as NavItem] : []),
           { href: "/team", label: "Team", icon: "team" },
           { href: "/settings", label: "Settings", icon: "settings" },

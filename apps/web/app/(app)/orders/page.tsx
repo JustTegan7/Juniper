@@ -35,6 +35,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           id: o.id,
           orderNumber: o.orderNumber,
           channel: o.channel,
+          unmatched: ((o.external as { unmatched?: { sku: string | null; title: string; quantity: number }[] } | null)?.unmatched ?? []),
           status: o.status,
           fulfillment: o.fulfillment,
           totalCents: o.totalCents,

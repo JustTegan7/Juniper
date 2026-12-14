@@ -1,4 +1,5 @@
 import "server-only";
+import { requestEbaySync } from "../ebay/trigger";
 import { and, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { auditLog, helcimConnections, orderCounters, orderItems, orders, payments, products, stockMovements } from "@evergreen/db";
@@ -204,6 +205,7 @@ export async function confirmOnlinePayment(slug: string, raw: unknown, now = new
     d.insert(stockMovements).values(items.map((i) => ({ workspaceId: ws.id, productId: i.productId, delta: -i.quantity, reason: "online_sale" as const, orderId: order.id, note: "Online order paid" }))).onConflictDoNothing(),
     d.insert(auditLog).values(auditRow(system(ws.id), "payment", payment.id, oversold ? "approved_oversold" : "approved", { status: "pending" }, { status: "approved", orderId: order.id })),
   ]);
+  requestEbaySync(ws.id);
   // Best effort. A failed email never undoes a paid order.
   await sendOrderReceipt(ws.id, order.id, { name: ws.name, timezone: ws.timezone, phone: ws.settings.contact.phone, address: ws.settings.contact.address }).catch((e) => console.error("Receipt failed", e));
   return { ok: true, orderNumber: order.orderNumber };

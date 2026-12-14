@@ -1,7 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
-    { "path": "/api/cron/reminders", "schedule": "0 17 * * *" },
-    { "path": "/api/cron/push-receipts", "schedule": "30 17 * * *" }
+    {
+      "path": "/api/cron/reminders",
+      "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/cron/push-receipts",
+      "schedule": "30 17 * * *"
+    },
+    {
+      "path": "/api/cron/ebay-sync",
+      "schedule": "0 12 * * *"
+    }
   ]
 }

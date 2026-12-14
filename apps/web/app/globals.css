@@ -137,3 +137,46 @@ dialog { background: var(--surface); color: var(--fg); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Scan station stickers: 1" x 2-5/8" (Avery 5160, 30 per sheet), sized in inches so the preview matches the print. */
+.sticker-label {
+  box-sizing: border-box;
+  width: 2.625in;
+  height: 1in;
+  padding: 0.06in 0.12in;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: white;
+  color: black;
+  font-family: Arial, sans-serif;
+}
+.sticker-label__header { display: flex; justify-content: space-between; align-items: center; gap: 0.05in; height: 0.34in; }
+.sticker-label__logo { height: 100%; width: auto; max-width: 1.6in; object-fit: contain; flex-shrink: 1; }
+.sticker-label__business { font-size: 8pt; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sticker-label__price { font-size: 13pt; font-weight: 700; line-height: 1; }
+.sticker-label__name { margin-top: 0.03in; font-size: 8pt; font-weight: 600; line-height: 1.15; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sticker-label__barcode { flex: 1; min-height: 0; width: 100%; margin-top: 0.02in; }
+.label-sheet {
+  box-sizing: border-box;
+  width: 8.5in;
+  height: 11in;
+  padding: 0.5in 0.1875in 0;
+  display: grid;
+  grid-template-columns: repeat(3, 2.625in);
+  grid-auto-rows: 1in;
+  column-gap: 0.125in;
+  overflow: hidden;
+  break-after: page;
+  background: white;
+}
+.label-sheet:last-child { break-after: auto; }
+@media screen {
+  .label-print-root { display: none; }
+}
+@media print {
+  @page { size: letter; margin: 0; }
+  html, body { margin: 0; padding: 0; background: white; }
+  body:has(.label-print-root) > *:not(.label-print-root) { display: none !important; }
+  .label-print-root { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

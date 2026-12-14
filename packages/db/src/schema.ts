@@ -437,11 +437,11 @@ export const pushTokens = pgTable(
 // ---------- Storefront, inventory and Helcim payments ----------
 // See docs/storefront-spec.md. Money is whole cents. Stock is a ledger: on hand is the sum of stock_movements.delta.
 
-export const orderChannel = pgEnum("order_channel", ["in_person", "online"]);
+export const orderChannel = pgEnum("order_channel", ["in_person", "online", "ebay"]);
 export const orderStatus = pgEnum("order_status", ["draft", "awaiting_payment", "paid", "fulfilled", "cancelled", "refunded"]);
 export const fulfillmentKind = pgEnum("fulfillment_kind", ["counter", "pickup", "ship"]);
 export const paymentStatus = pgEnum("payment_status", ["pending", "approved", "declined", "cancelled", "timed_out", "refunded"]);
-export const stockReason = pgEnum("stock_reason", ["receive", "sale", "online_sale", "adjust", "return", "void"]);
+export const stockReason = pgEnum("stock_reason", ["receive", "sale", "online_sale", "adjust", "return", "void", "ebay_sale"]);
 export const helcimDeviceKind = pgEnum("helcim_device_kind", ["smart_terminal", "card_reader"]);
 
 /** A flat SKU (no variants). Stock is not a column here, see stockMovements. */
@@ -460,9 +460,19 @@ export const products = pgTable(
     /** Image URLs, first one is the main photo. */
     images: jsonb("images").notNull().default([]),
     sortOrder: integer("sort_order").notNull().default(0),
+    /** Retail UPC or EAN printed on the box, so a scan finds the item. Copies in other conditions share it. */
+    upc: text("upc"),
+    /** Key of one of the business's inventory categories (settings.inventory.categories). */
+    category: text("category"),
+    /** Loose, CIB, Sealed... Free text from settings.inventory.conditions. */
+    condition: text("condition"),
+    /** Platform, brand, model and so on. Parsed with parseDetails in @evergreen/core. */
+    details: jsonb("details").notNull().default({}),
+    /** Price guide value (Pricecharting for ReLoved) the price and buy offer came from. */
+    marketValueCents: integer("market_value_cents"),
     ...stamps,
   },
-  (t) => [uniqueIndex("products_ws_sku").on(t.workspaceId, t.sku), index("products_ws_active").on(t.workspaceId, t.active)],
+  (t) => [uniqueIndex("products_ws_sku").on(t.workspaceId, t.sku), index("products_ws_active").on(t.workspaceId, t.active), index("products_ws_upc").on(t.workspaceId, t.upc)],
 );
 
 /** Append only. Fix a mistake with a new row, never by editing or deleting one. */
@@ -487,6 +497,15 @@ export const stockMovements = pgTable(
     uniqueIndex("stock_movements_order_product_reason").on(t.orderId, t.productId, t.reason).where(sql`order_id is not null and reason <> 'return'`),
   ],
 );
+
+/**
+ * Hands out the next number for minted SKUs (RG-G-000037). Only ever goes up, and products are soft deleted with
+ * a unique SKU per business, so a printed SKU is never given to a second item.
+ */
+export const skuCounters = pgTable("sku_counters", {
+  workspaceId: uuid("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  next: integer("next").notNull().default(1),
+});
 
 /** Hands out the next human order number for a business. Used as the Helcim invoiceNumber. */
 export const orderCounters = pgTable("order_counters", {
@@ -513,9 +532,17 @@ export const orders = pgTable(
     shipTo: jsonb("ship_to"),
     createdByMembershipId: uuid("created_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
     paidAt: timestamp("paid_at", { withTimezone: true }),
+    /** The marketplace's own order id (eBay orderId). Unique per channel so an order is never imported twice. */
+    externalId: text("external_id"),
+    /** Marketplace details kept for staff: buyer name, and lines whose SKU matched no product. */
+    external: jsonb("external"),
     ...stamps,
   },
-  (t) => [uniqueIndex("orders_ws_number").on(t.workspaceId, t.orderNumber), index("orders_ws_status").on(t.workspaceId, t.status)],
+  (t) => [
+    uniqueIndex("orders_ws_number").on(t.workspaceId, t.orderNumber),
+    index("orders_ws_status").on(t.workspaceId, t.status),
+    uniqueIndex("orders_ws_channel_external").on(t.workspaceId, t.channel, t.externalId).where(sql`external_id is not null`),
+  ],
 );
 
 /** Name, SKU and price are copied at sale time so later product edits never change a past order. */
@@ -697,4 +724,52 @@ export const messages = pgTable(
     ...stamps,
   },
   (t) => [index("messages_conversation_created").on(t.conversationId, t.createdAt), index("messages_parent").on(t.parentId)],
+);
+
+// ---- eBay (docs/decisions.md, "Scan station and eBay") ----
+
+/** One eBay seller account per business. Tokens are stored encrypted. The app keys are a deploy setting. */
+export const ebayConnections = pgTable(
+  "ebay_connections",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    refreshTokenEnc: text("refresh_token_enc"),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
+    accessTokenEnc: text("access_token_enc"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
+    fulfillmentPolicyId: text("fulfillment_policy_id"),
+    paymentPolicyId: text("payment_policy_id"),
+    returnPolicyId: text("return_policy_id"),
+    merchantLocationKey: text("merchant_location_key"),
+    /** eBay orders created before this have already been imported. */
+    ordersSyncedThrough: timestamp("orders_synced_through", { withTimezone: true }),
+    lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+    lastSyncError: text("last_sync_error"),
+    /** One sync at a time per business, across every server. A sync holds this until it finishes or it runs out. */
+    syncLeaseUntil: timestamp("sync_lease_until", { withTimezone: true }),
+    /** A change arrived while a sync was running, so that sync makes one more pass. */
+    syncAgain: boolean("sync_again").notNull().default(false),
+    ...stamps,
+  },
+  (t) => [uniqueIndex("ebay_connections_ws").on(t.workspaceId)],
+);
+
+/** A product's eBay offer and what was last pushed to it, so only products whose price or stock changed get revised. */
+export const ebayListings = pgTable(
+  "ebay_listings",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+    sku: text("sku").notNull(),
+    offerId: text("offer_id"),
+    listingId: text("listing_id"),
+    syncedQuantity: integer("synced_quantity"),
+    syncedPriceCents: integer("synced_price_cents"),
+    /** Last error from eBay for this product. Cleared on the next successful push. */
+    error: text("error"),
+    ...stamps,
+  },
+  (t) => [uniqueIndex("ebay_listings_product").on(t.productId), index("ebay_listings_ws").on(t.workspaceId)],
 );

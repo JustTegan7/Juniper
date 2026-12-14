@@ -5,7 +5,7 @@ import { getCtx } from "../../../lib/services/ctx";
 import { loadHelcimSettings } from "../../../lib/services/helcim-connection";
 import { loadBusinessHours } from "../../../lib/services/hours";
 import { appUrl } from "../../../lib/platform";
-import { BookingRules, BusinessDetails, BusinessHoursForm, ContactForm, HelcimForm, ShopForm, EmbedSnippet, TimeRulesForm, VocabularyForm } from "./SettingsForms";
+import { BookingRules, BusinessDetails, BusinessHoursForm, ContactForm, HelcimForm, InventoryForm, ShopForm, EmbedSnippet, TimeRulesForm, VocabularyForm } from "./SettingsForms";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -51,6 +51,11 @@ export default async function SettingsPage() {
       <Section id="h-shop" title="Shop and register" note="Turn this on to sell products at the counter. It adds Products and Register to the menu.">
         <ShopForm initial={ws.settings.shop} />
       </Section>
+      {ws.settings.shop.enabled && (
+        <Section id="h-inventory" title="Inventory" note="Scan station labels, buy prices and eBay listings. For stores that buy in used goods.">
+          <InventoryForm initial={ws.settings.inventory} />
+        </Section>
+      )}
       {helcim && (
         <Section id="h-helcim" title="Card payments (Helcim)" note="Connect your Helcim account so the register can take card payments on your Helcim devices and the online shop can take cards. Tokens are stored encrypted and are never shown again.">
           <HelcimForm initial={helcim} webhookBase={`${base}/api/webhooks/helcim`} />
