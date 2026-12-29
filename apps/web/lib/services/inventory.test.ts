@@ -127,6 +127,18 @@ describe("scan station", () => {
     expect((await onHandFor(ws.id, [a.id]))[a.id]).toBe(2);
   });
 
+  it("shows a title's other conditions with a scanned copy, but not the same title on another platform", async () => {
+    const { ctx } = await seed("shop-a");
+    const sealed = await createItem(ctx, { ...tetris, condition: "Sealed", upc: "045496730321" });
+    const loose = await createItem(ctx, { ...tetris, condition: "Loose" });
+    const other = await createItem(ctx, { ...tetris, platform: "Game Boy Color" });
+    const bySku = (await lookupInventory(ctx, { code: sealed.sku })).map((x) => x.id);
+    expect(bySku.sort()).toEqual([sealed.id, loose.id].sort());
+    expect(bySku).not.toContain(other.id);
+    const byUpc = (await lookupInventory(ctx, { code: "045496730321" })).map((x) => x.id);
+    expect(byUpc.sort()).toEqual([sealed.id, loose.id].sort());
+  });
+
   it("links a UPC to every condition of a title that has none", async () => {
     const { ctx } = await seed("shop-a");
     const loose = await createItem(ctx, tetris);

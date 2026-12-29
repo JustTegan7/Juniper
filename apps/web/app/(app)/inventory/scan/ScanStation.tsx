@@ -24,13 +24,14 @@ type PricedAction = "intake" | "label" | "save";
 const newId = () => crypto.randomUUID();
 
 /**
- * A scan that should go straight into the intake: a barcode or label scan (not a typed title) that found exactly
- * one game with a price on file. Anything else waits for the price to be confirmed by hand.
+ * A scan that should go straight into the intake: a barcode or label scan (not a typed title) whose code matched
+ * exactly one game (one condition) with a price on file. Anything else waits for the price to be confirmed by hand.
  */
 function autoIntakeMatch(code: string, matches: InventoryMatch[]): InventoryMatch | null {
-  const scanned = looksLikeUpc(code) || matches.some((m) => m.sku.toUpperCase() === code.toUpperCase());
-  if (!scanned) return null;
-  const stacks = stackMatches(matches);
+  // The lookup also returns the title's other conditions; only the copies the code itself matched count here.
+  const hits = matches.filter((m) => m.sku.toUpperCase() === code.toUpperCase() || (looksLikeUpc(code) && m.upc === code));
+  if (!hits.length) return null;
+  const stacks = stackMatches(hits);
   if (stacks.length !== 1) return null;
   const m = stacks[0]!.primary;
   const isGame = m.category === "game" || /game/i.test(m.categoryLabel);
@@ -55,6 +56,24 @@ function stackMatches(matches: InventoryMatch[]): Stack[] {
   return [...groups]
     .map(([key, members]) => ({ key, members, primary: [...members].sort((a, b) => b.onHand - a.onHand || a.sku.localeCompare(b.sku))[0]! }))
     .sort((a, b) => total(b) - total(a));
+}
+
+type TitleGroup = { key: string; title: InventoryMatch; stacks: Stack[] };
+
+/**
+ * Stacks of the same title (name, platform and category) under one heading, one section per condition, so a
+ * sealed and a loose copy of a game show as one item with two conditions. Keeps the most-stocked title first.
+ */
+function groupByTitle(stacks: Stack[]): TitleGroup[] {
+  const groups = new Map<string, TitleGroup>();
+  for (const st of stacks) {
+    const m = st.primary;
+    const key = stackKey({ name: m.name, category: m.category, condition: null, details: { platform: m.platform ?? undefined } });
+    const group = groups.get(key);
+    if (group) group.stacks.push(st);
+    else groups.set(key, { key, title: m, stacks: [st] });
+  }
+  return [...groups.values()];
 }
 
 /** State kept in this browser so a refresh does not lose the label queue or the intake. Per business. */
@@ -269,24 +288,39 @@ export function ScanStation({ workspaceId, platforms, settings, label }: { works
 
       {matches && matches.length > 0 && (
         <div className="space-y-3">
-          {stackMatches(matches).map((stack) => (
-            <MatchCard
-              key={stack.key + stack.primary.id}
-              stack={stack}
-              brand={label}
-              settings={settings}
-              scannedCode={lastScanned}
-              inIntake={intake.filter((l) => stack.members.some((m) => m.id === l.match.id)).reduce((n, l) => n + l.quantity, 0)}
-              onError={setError}
-              onPriced={(updated, action, labelCents) => {
-                const ids = new Set(stack.members.map((m) => m.id));
-                // The rest of the stack was repriced with it.
-                setMatches((prev) => prev?.map((m) => (m.id === updated.id ? updated : ids.has(m.id) ? { ...m, priceCents: updated.priceCents, marketValueCents: updated.marketValueCents } : m)) ?? prev);
-                if (action === "intake") addToIntake(updated, labelCents);
-                else if (action === "label") addToSheet(updated, labelCents);
-                else focus();
-              }}
-            />
+          {groupByTitle(stackMatches(matches)).map((group) => (
+            <div key={group.key} className="card space-y-4 p-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-lg font-semibold">{group.title.name}</span>
+                  <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs">{group.title.categoryLabel}</span>
+                </div>
+                <p className="text-sm text-muted">{group.title.subtitle || "No platform"}</p>
+                <p className="mt-1 text-sm">
+                  {group.stacks.reduce((n, st) => n + st.members.reduce((k, m) => k + m.onHand, 0), 0)} in stock
+                  {group.stacks.length > 1 && ` across ${group.stacks.length} conditions`}
+                </p>
+              </div>
+              {group.stacks.map((stack) => (
+                <MatchCard
+                  key={stack.key + stack.primary.id}
+                  stack={stack}
+                  brand={label}
+                  settings={settings}
+                  scannedCode={lastScanned}
+                  inIntake={intake.filter((l) => stack.members.some((m) => m.id === l.match.id)).reduce((n, l) => n + l.quantity, 0)}
+                  onError={setError}
+                  onPriced={(updated, action, labelCents) => {
+                    const ids = new Set(stack.members.map((m) => m.id));
+                    // The rest of the stack was repriced with it.
+                    setMatches((prev) => prev?.map((m) => (m.id === updated.id ? updated : ids.has(m.id) ? { ...m, priceCents: updated.priceCents, marketValueCents: updated.marketValueCents } : m)) ?? prev);
+                    if (action === "intake") addToIntake(updated, labelCents);
+                    else if (action === "label") addToSheet(updated, labelCents);
+                    else focus();
+                  }}
+                />
+              ))}
+            </div>
           ))}
         </div>
       )}
@@ -471,16 +505,13 @@ function MatchCard({
   }
 
   return (
-    <div className="card space-y-3 p-4">
+    <section className="space-y-3 rounded-lg border border-line p-4" aria-label={m.condition ?? "No condition set"}>
       <div>
-        {m.condition && <p className="text-xs font-bold uppercase text-accent">{m.condition}</p>}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold">{m.name}</span>
-          <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs">{m.categoryLabel}</span>
+          <span className="text-sm font-bold uppercase text-accent">{m.condition ?? "No condition set"}</span>
           {inIntake > 0 && <span className="rounded-full bg-sage/20 px-2 py-0.5 text-xs">{inIntake} in intake</span>}
           {!m.active && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs">Hidden</span>}
         </div>
-        <p className="text-sm text-muted">{m.subtitle || "No platform"}</p>
         <p className="mt-1 text-sm">
           Price now {money(m.priceCents)} · {total} in stock{stack.members.length > 1 && <span className="text-muted"> ({stack.members.length} records stacked)</span>}
         </p>
@@ -515,6 +546,6 @@ function MatchCard({
       <div className="overflow-x-auto">
         <BarcodeLabel label={{ name: m.name, priceCents: labelCents, sku: m.sku }} brand={brand} />
       </div>
-    </div>
+    </section>
   );
 }

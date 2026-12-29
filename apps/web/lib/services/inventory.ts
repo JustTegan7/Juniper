@@ -75,11 +75,11 @@ export async function lookupInventory(ctx: Ctx, raw: unknown): Promise<Inventory
 
   // SKUs are stored in capitals, so a scanner stuck on lower case still matches.
   const bySku = await selectRows().where(and(live(ws), eq(products.sku, code.toUpperCase()))).limit(1);
-  if (bySku.length) return bySku.map((r) => toMatch(settings, r));
+  if (bySku.length) return byStock((await withOtherConditions(ws, bySku)).map((r) => toMatch(settings, r)));
 
   if (looksLikeUpc(code)) {
     const byUpc = await selectRows().where(and(live(ws), eq(products.upc, code)));
-    if (byUpc.length) return byStock(byUpc.map((r) => toMatch(settings, r)));
+    if (byUpc.length) return byStock((await withOtherConditions(ws, byUpc)).map((r) => toMatch(settings, r)));
   }
 
   const pattern = `%${code.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -88,6 +88,30 @@ export async function lookupInventory(ctx: Ctx, raw: unknown): Promise<Inventory
     .orderBy(desc(onHandExpr), asc(products.name))
     .limit(30);
   return byStock(byName.map((r) => toMatch(settings, r)));
+}
+
+/**
+ * The scanned copies plus every other condition of the same title (same name, category and platform), so
+ * scanning a sealed copy's label also shows the loose copies on file. A title search finds them by name already.
+ */
+async function withOtherConditions(ws: string, found: Row[]): Promise<Row[]> {
+  const seen = new Set(found.map((r) => r.id));
+  const titles = new Map(found.map((r) => [[r.category ?? "", r.name.toLowerCase(), (parseDetails(r.details).platform ?? "").toLowerCase()].join("|"), r]));
+  const more = await Promise.all(
+    [...titles.values()].map((r) =>
+      selectRows()
+        .where(
+          and(
+            live(ws),
+            sql`lower(${products.name}) = ${r.name.toLowerCase()}`,
+            sql`${products.category} is not distinct from ${r.category}`,
+            sql`coalesce(lower(${platformExpr}), '') = ${(parseDetails(r.details).platform ?? "").toLowerCase()}`,
+          ),
+        )
+        .limit(30),
+    ),
+  );
+  return [...found, ...more.flat().filter((r) => !seen.has(r.id) && (seen.add(r.id), true))];
 }
 
 /** Console brand and model pairs already in stock, for the new item form. */
