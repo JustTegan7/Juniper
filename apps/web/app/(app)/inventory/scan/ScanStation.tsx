@@ -23,6 +23,20 @@ type PricedAction = "intake" | "label" | "save";
 
 const newId = () => crypto.randomUUID();
 
+/**
+ * A scan that should go straight into the intake: a barcode or label scan (not a typed title) that found exactly
+ * one game with a price on file. Anything else waits for the price to be confirmed by hand.
+ */
+function autoIntakeMatch(code: string, matches: InventoryMatch[]): InventoryMatch | null {
+  const scanned = looksLikeUpc(code) || matches.some((m) => m.sku.toUpperCase() === code.toUpperCase());
+  if (!scanned) return null;
+  const stacks = stackMatches(matches);
+  if (stacks.length !== 1) return null;
+  const m = stacks[0]!.primary;
+  const isGame = m.category === "game" || /game/i.test(m.categoryLabel);
+  return isGame && m.priceCents > 0 ? m : null;
+}
+
 function samePrices(a: Omit<IntakeLine, "id" | "quantity">, b: Omit<IntakeLine, "id" | "quantity">) {
   return a.match.id === b.match.id && a.buyEachCents === b.buyEachCents && a.labelCents === b.labelCents && a.priceCents === b.priceCents;
 }
@@ -76,6 +90,9 @@ export function ScanStation({ workspaceId, platforms, settings, label }: { works
   const [queue, setQueue] = useStoredState<SheetLabel[]>(`juniper:${workspaceId}:label-queue`, []);
   const [intake, setIntake] = useStoredState<IntakeLine[]>(`juniper:${workspaceId}:intake`, []);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  // On by default: a scanned game lands in the intake at its price on file, without pressing Add to intake.
+  const [autoIntake, setAutoIntake] = useStoredState<boolean>(`juniper:${workspaceId}:auto-intake`, true);
+  const [autoAdded, setAutoAdded] = useState<InventoryMatch | null>(null);
   const [startSlot, setStartSlot] = useState("1");
 
   const focus = () => inputRef.current?.focus();
@@ -86,11 +103,17 @@ export function ScanStation({ workspaceId, platforms, settings, label }: { works
     if (!value) return;
     setError(null);
     setShowNew(false);
+    setAutoAdded(null);
     startSearch(async () => {
       const r = await lookupInventoryAction(value);
       if (!r.ok) return setError(r.error);
       setMatches(r.data);
       setLastScanned(value);
+      const auto = autoIntake ? autoIntakeMatch(value, r.data) : null;
+      if (auto) {
+        addToIntake(auto, auto.priceCents);
+        setAutoAdded(auto);
+      }
       // An unknown UPC is usually a title we have but without its box barcode yet, so linking is offered first.
       if (r.data.length === 0 && !looksLikeUpc(value)) setShowNew(true);
     });
@@ -111,6 +134,18 @@ export function ScanStation({ workspaceId, platforms, settings, label }: { works
       if (!same) return [...prev, { ...copy, id: newId(), quantity: 1 }];
       return prev.map((l) => (l === same ? { ...l, match: m, quantity: l.quantity + 1 } : l));
     });
+    focus();
+  }
+
+  /** Takes back the copy a scan added on its own. */
+  function undoAutoAdd(m: InventoryMatch) {
+    setIntake((prev) => {
+      const i = prev.findLastIndex((l) => l.match.id === m.id && l.priceCents === m.priceCents && l.labelCents === m.priceCents);
+      if (i < 0) return prev;
+      const line = prev[i]!;
+      return line.quantity > 1 ? prev.map((l, k) => (k === i ? { ...l, quantity: l.quantity - 1 } : l)) : prev.filter((_, k) => k !== i);
+    });
+    setAutoAdded(null);
     focus();
   }
 
@@ -156,6 +191,10 @@ export function ScanStation({ workspaceId, platforms, settings, label }: { works
       <p className="text-sm text-muted">
         Scan a box barcode, scan one of your labels, or type a title. Confirm the price guide value to set the sticker and buy price, then add the copy to the intake. When you are done, add the whole intake to stock and print its labels.
       </p>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={autoIntake} onChange={(e) => setAutoIntake(e.target.checked)} />
+        Add scanned games to the intake automatically
+      </label>
 
       <form
         className="flex gap-2"
@@ -182,6 +221,15 @@ export function ScanStation({ workspaceId, platforms, settings, label }: { works
       </form>
 
       {error && <p role="alert" className="card border-red-400 p-3 text-sm">{error}</p>}
+
+      {autoAdded && (
+        <div role="status" className="card flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+          <span>
+            Added <strong>{autoAdded.name}</strong> to the intake at {money(autoAdded.priceCents)}. Change its prices in the intake below if needed.
+          </span>
+          <button className="btn btn-ghost btn-sm" onClick={() => undoAutoAdd(autoAdded)}>Undo</button>
+        </div>
+      )}
 
       {matches?.length === 0 && looksLikeUpc(lastScanned) && !showNew && (
         <>
